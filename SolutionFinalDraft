@@ -1,0 +1,103 @@
+import matplotlib.pyplot as plt
+
+# square 3x3 matrix only
+size = 3
+
+def solve(budget):
+
+    # graph set up
+    g = graphs.GridGraph([size,size])
+    
+    map_ = {
+        (i,j):i*size+j
+        for i in range(size)
+        for j in range(size)
+    }
+    
+    g.relabel(map_)
+    nodes = g.vertices()
+
+    #probability of spread i-j coeffcients. replicating strong northwest wind
+    q = [
+        [0,  .9, .9, .5, .7,.75, .5,.63, .7],
+        [.2,  0, .9,.35, .5, .7, .6, .5,.63],
+        [.2, .2,  0, .3,.35, .5,.35, .6, .5],
+        [.8,.85,.85,  0, .9, .9, .5, .7,.75],
+        [.5, .8,.85, .2,  0, .9,.35, .5, .7],
+        [.4, .5, .8, .2, .2,  0, .3,.35, .5],
+        [.8,.83,.85, .8,.85, .2,  0, .9, .9],
+        [.6, .8,.83, .5, .8,.85, .2,  0, .9],
+        [.5, .6, .8, .4, .5, .8, .2, .2,  0]
+    ]
+
+    # set up linear program solver
+    lp = MixedIntegerLinearProgram(maximization=False, solver='GLPK')
+
+    u = lp.new_variable(binary=True, name='u')
+    x = lp.new_variable(binary=True, name='x')
+
+    lp.set_objective(
+        sum(q[i][j]*u[i,j]
+            for i in nodes
+            for j in nodes
+            if j != i)
+    )
+
+    # budget constraint
+    lp.add_constraint(
+    sum(1 - x[i] for i in nodes) <= budget
+    )
+
+    # connectivity constraints
+    #----------------------------
+    # self connectivity
+    for i in nodes:
+        lp.add_constraint(u[i,i] == x[i])
+    
+    # direct neighbours
+    for i in nodes:
+        for j in g.neighbors(i):
+            lp.add_constraint(u[i,j] >= x[i] + x[j] - 1)
+
+    # transitivity
+    #not quite the same as transitivity in the paper
+    for i in nodes:
+        for j in nodes:
+            for k in g.neighbors(j):
+                lp.add_constraint(u[i,j] >= u[i,k] + x[j] - 1)
+   
+    # solve and display
+    lp.solve()
+    xsol = lp.get_values(x)
+    obj = lp.get_objective_value()
+
+    print("\nBudget: %d. Node decisions:"%budget)
+    for i in nodes:
+        print(i, round(xsol[i]))
+        if not xsol[i]:
+           g.delete_vertex(i)
+        
+    g.show() 
+
+    return xsol,obj
+
+# analysis on node removal budget 
+sols = []
+
+for budget in range(9):
+
+    xsol, obj = solve(budget)
+    sols.append((budget, obj, xsol))
+    #print(obj)
+    
+
+budgets = [r[0] for r in sols]
+objs = [r[1] for r in sols]
+
+plt.plot(budgets, objs, marker='o')
+plt.xlabel("Node Removal Budget")
+plt.ylabel("Objective Value")
+plt.title("Node Removal Effect on Objective")
+plt.grid(True)
+plt.show()
+
